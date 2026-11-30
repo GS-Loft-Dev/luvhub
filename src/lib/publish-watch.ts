@@ -91,8 +91,8 @@ export async function watchPublish(opts: { repo: string; branch: string; url: st
     url: opts.url,
     workflow: opts.workflow,
     token: sealToken(opts.token),
-    version: await fetchVersion(opts.url),
-    checkedAt: new Date().toISOString(),
+    // Read on the watcher's first round, so setting up never waits on the site.
+    version: null,
     failures: 0,
   };
   await saveIndex(index);

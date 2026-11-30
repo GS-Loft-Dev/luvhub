@@ -61,48 +61,59 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   if (!info.canPush) throw new HttpError(403, `Your GitHub account can't push to ${repo}.`);
   const branch = info.defaultBranch;
 
-  // HubSpot token: checked against HubSpot before it is stored, and never kept by luvhub.
+  // Netlify gives a request about 30 seconds: every check that doesn't depend
+  // on another runs at the same time.
   const token = body.hubspotToken?.trim();
-  let portalId: number | undefined;
-  if (token) {
-    try {
-      portalId = (await connectionFromToken(token)).portalId;
-    } catch (e) {
-      const status = e instanceof HubSpotHttpError ? e.status : 0;
-      throw new HttpError(400, status === 401 ? "HubSpot rejected that token. Copy it again from the private app." : `Couldn't check the HubSpot token: ${(e as Error).message}`);
-    }
-  } else if (!(await secretExists(conn, repo, SECRET_NAME))) {
-    throw new HttpError(400, "Paste the HubSpot private app token: this repository doesn't have it yet.");
-  }
-
-  // Always Lovable's own render, the same one this conversion was made from:
-  // the project's latest preview (every edit) or the published site.
-  let source: LuvhubConfig["source"];
   const lovableKey = body.lovableKey?.trim();
   const projectId =
     job.source.kind === "lovable" && job.source.projectId ? job.source.projectId : body.mode === "edit" ? body.projectId?.trim() : undefined;
   if (body.mode === "edit" && !projectId) throw new HttpError(400, "Choose the Lovable project to follow.");
   if (projectId && !/^[\w-]{3,100}$/.test(projectId)) throw new HttpError(400, "That isn't a Lovable project id.");
+
+  // Always Lovable's own render, the same one this conversion was made from:
+  // the project's latest preview (every edit) or the published site.
+  let source: LuvhubConfig["source"];
   if (projectId) {
     const parentOrigin = new URL(config.appUrl()).origin;
     if (!parentOrigin.startsWith("https://")) throw new HttpError(400, "Lovable previews only load on an HTTPS origin: set APP_URL to the public https:// address of this app.");
     source = { type: "lovable", projectId, parentOrigin };
-    if (lovableKey) {
-      await createEmbedUrl({ kind: "key", key: lovableKey }, projectId, parentOrigin).catch((e: unknown) => {
-        throw new HttpError(400, `Lovable didn't accept that API key for this project: ${(e as Error).message}`);
-      });
-    } else if (!(await secretExists(conn, repo, LOVABLE_SECRET_NAME))) {
-      throw new HttpError(400, "Paste a Lovable API key: this repository doesn't have it yet.");
-    }
   } else {
     const url = (body.url ?? job.source.url ?? "").trim();
     if (!/^https:\/\//.test(url)) throw new HttpError(400, "Give the https:// address of the published Lovable site.");
     source = { type: "url", url };
   }
 
-  // Keep what an earlier sync learnt (page ids, last sync) unless this conversion has newer ids.
+  const [portalId, , existing] = await Promise.all([
+    // HubSpot token: checked against HubSpot before it is stored, and never kept by luvhub.
+    (async () => {
+      if (!token) {
+        if (!(await secretExists(conn, repo, SECRET_NAME))) throw new HttpError(400, "Paste the HubSpot private app token: this repository doesn't have it yet.");
+        return undefined;
+      }
+      try {
+        return (await connectionFromToken(token)).portalId;
+      } catch (e) {
+        const status = e instanceof HubSpotHttpError ? e.status : 0;
+        throw new HttpError(400, status === 401 ? "HubSpot rejected that token. Copy it again from the private app." : `Couldn't check the HubSpot token: ${(e as Error).message}`);
+      }
+    })(),
+    // Lovable key, for following every edit.
+    (async () => {
+      if (source.type !== "lovable") return;
+      if (lovableKey) {
+        await createEmbedUrl({ kind: "key", key: lovableKey }, source.projectId, source.parentOrigin).catch((e: unknown) => {
+          throw new HttpError(400, `Lovable didn't accept that API key for this project: ${(e as Error).message}`);
+        });
+      } else if (!(await secretExists(conn, repo, LOVABLE_SECRET_NAME))) {
+        throw new HttpError(400, "Paste a Lovable API key: this repository doesn't have it yet.");
+      }
+    })(),
+    readFile(conn, repo, CONFIG_FILE, branch),
+  ]);
+  const watched = source.type === "url" && storageKind() === "netlify";
+
+  // Keep what an earlier sync learnt (page ids) unless this conversion has newer ids.
   const next = configFromModel(job.model, source);
-  const existing = await readFile(conn, repo, CONFIG_FILE, branch);
   if (existing) {
     try {
       const prev = parseConfig(existing.text);
@@ -115,30 +126,38 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
     }
   }
 
-  // "On publish": luvhub watches the published site and starts the workflow
-  // when it changes (Netlify's scheduled function); GitHub's own schedule then
-  // only runs every 6 hours as a fallback.
-  const watched = source.type === "url" && storageKind() === "netlify";
-  if (watched && source.type === "url") await watchPublish({ repo, branch, url: source.url, workflow: "luvhub.yml", token: conn.token });
-  else await unwatchPublish(repo);
+  // Secrets and files at the same time; the two files one after the other
+  // (two commits on one branch at once would conflict).
+  const [, , , [wroteConfig, wroteWorkflow]] = await Promise.all([
+    // "On publish": luvhub watches the published site and starts the workflow
+    // when it changes (Netlify's scheduled function, which reads the site's
+    // version on its first round); GitHub's own schedule is then a fallback.
+    watched && source.type === "url" ? watchPublish({ repo, branch, url: source.url, workflow: "luvhub.yml", token: conn.token }) : unwatchPublish(repo),
+    token ? setSecret(conn, repo, SECRET_NAME, token) : null,
+    lovableKey && source.type === "lovable" ? setSecret(conn, repo, LOVABLE_SECRET_NAME, lovableKey) : null,
+    (async () => {
+      const c = await writeFile(conn, repo, CONFIG_FILE, serializeConfig(next), "luvhub: sync settings for HubSpot", branch);
+      const w = await writeFile(
+        conn,
+        repo,
+        WORKFLOW_PATH,
+        workflowYaml({ branch, actionRef: config.github.actionRef(), configPath: CONFIG_FILE, cron: source.type === "url" ? (watched ? "17 */6 * * *" : "17 * * * *") : undefined }),
+        "luvhub: keep HubSpot in sync with this project",
+        branch,
+      );
+      return [c, w] as const;
+    })(),
+  ]);
 
-  if (token) await setSecret(conn, repo, SECRET_NAME, token);
-  if (lovableKey && source.type === "lovable") await setSecret(conn, repo, LOVABLE_SECRET_NAME, lovableKey);
-  const wroteConfig = await writeFile(conn, repo, CONFIG_FILE, serializeConfig(next), "luvhub: sync settings for HubSpot", branch);
-  const wroteWorkflow = await writeFile(
-    conn,
-    repo,
-    WORKFLOW_PATH,
-    workflowYaml({ branch, actionRef: config.github.actionRef(), configPath: CONFIG_FILE, cron: source.type === "url" ? (watched ? "17 */6 * * *" : "17 * * * *") : undefined }),
-    "luvhub: keep HubSpot in sync with this project",
-    branch,
-  );
   // A new or changed workflow file starts a run by itself (its push isn't on the ignore list).
-  // Otherwise start one by hand, so the new settings reach HubSpot now.
-  let started: "push" | "dispatch" = "push";
+  // Otherwise start one by hand, so the new settings reach HubSpot now; if
+  // GitHub isn't ready to start it, the settings are saved anyway and
+  // "Sync now" (or the next edit) starts it.
+  let started: "push" | "dispatch" | "later" = "push";
   if (!wroteWorkflow) {
-    await dispatchWorkflow(conn, repo, "luvhub.yml", branch, { force: wroteConfig ? "true" : "false" });
-    started = "dispatch";
+    started = await dispatchWorkflow(conn, repo, "luvhub.yml", branch, { force: wroteConfig ? "true" : "false" }, { retries: 1 })
+      .then(() => "dispatch" as const)
+      .catch(() => "later" as const);
   }
 
   const actionsUrl = `${info.htmlUrl}/actions/workflows/luvhub.yml`;

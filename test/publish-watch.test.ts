@@ -31,13 +31,15 @@ describe("watching Publish in Lovable", () => {
     let html = page("aaaa");
     vi.stubGlobal("fetch", async () => new Response(html));
     await w.watchPublish({ repo: "acme/site", branch: "main", url: "https://acme.lovable.app/", workflow: "luvhub.yml", token: "gho_x" });
-    expect((await w.getWatch("acme/site"))?.version).toBe("commit:aaaaabc1234");
+    // Setting up doesn't wait on the site: the first round reads its version.
+    expect((await w.getWatch("acme/site"))?.version).toBeNull();
 
     const dispatched: string[] = [];
     const dispatch = async (token: string, watch: { repo: string }) => {
       dispatched.push(`${watch.repo}:${token}`);
     };
     expect((await w.checkWatches(() => undefined, dispatch)).triggered).toEqual([]);
+    expect((await w.getWatch("acme/site"))?.version).toBe("commit:aaaaabc1234");
 
     html = page("bbbb");
     expect((await w.checkWatches(() => undefined, dispatch)).triggered).toEqual(["acme/site"]);
@@ -49,6 +51,7 @@ describe("watching Publish in Lovable", () => {
     let html = page("cccc");
     vi.stubGlobal("fetch", async () => new Response(html));
     await w.watchPublish({ repo: "acme/fail", branch: "main", url: "https://fail.lovable.app/", workflow: "luvhub.yml", token: "t" });
+    await w.checkWatches(() => undefined, async () => undefined);
     html = page("dddd");
     const failing = async () => {
       throw new Error("Bad credentials");

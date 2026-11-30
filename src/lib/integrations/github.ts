@@ -28,7 +28,8 @@ async function api<T>(token: string, path: string, init: RequestInit = {}): Prom
   headers.set("accept", "application/vnd.github+json");
   headers.set("x-github-api-version", "2022-11-28");
   if (init.body) headers.set("content-type", "application/json");
-  const res = await fetch(`${API}${path}`, { ...init, headers });
+  // A request to luvhub has about 30 seconds on Netlify: never wait long on one call.
+  const res = await fetch(`${API}${path}`, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(12_000) });
   const text = await res.text();
   if (!res.ok) {
     let message = text.slice(0, 300);
@@ -184,14 +185,22 @@ export async function setSecret(conn: GitHubConnection, repo: string, name: stri
 }
 
 /** Starts a workflow_dispatch run. A workflow file pushed seconds ago can take a moment to register. */
-export async function dispatchWorkflow(conn: GitHubConnection, repo: string, workflowFile: string, ref: string, inputs: Record<string, string> = {}): Promise<void> {
+export async function dispatchWorkflow(
+  conn: GitHubConnection,
+  repo: string,
+  workflowFile: string,
+  ref: string,
+  inputs: Record<string, string> = {},
+  opts: { retries?: number } = {},
+): Promise<void> {
+  const retries = opts.retries ?? 4;
   const path = `/repos/${checkRepoName(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/dispatches`;
   for (let attempt = 0; ; attempt++) {
     try {
       await api(conn.token, path, { method: "POST", body: JSON.stringify({ ref, inputs }) });
       return;
     } catch (e) {
-      if (!(e instanceof GitHubError && e.status === 404) || attempt >= 4) throw e;
+      if (!(e instanceof GitHubError && e.status === 404) || attempt >= retries) throw e;
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     }
   }

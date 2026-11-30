@@ -975,7 +975,7 @@ function ModuleModal({ jobId, module: m, onClose, patch }: { jobId: string; modu
 
 interface RepoSummary { fullName: string; owner: string; private: boolean; defaultBranch: string; pushedAt: string | null; description: string | null }
 interface OwnerSummary { login: string; kind: "user" | "org"; avatarUrl: string; repos: number }
-interface AutomateResult { repo: string; branch: string; started: "push" | "dispatch"; portalId: number | null; actionsUrl: string; configUrl: string }
+interface AutomateResult { repo: string; branch: string; started: "push" | "dispatch" | "later"; portalId: number | null; actionsUrl: string; configUrl: string }
 
 /**
  * Sets up the GitHub Action from the dashboard: GitHub login, the repository
@@ -1122,7 +1122,8 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
           <div className="inner sync-done">
             <span className="tag-ok"><I.check /> Sync is on</span>
             <p className="copy">
-              {done.started === "push" ? "The workflow was added to" : "The settings were updated in"} <b>{done.repo}</b> and the first sync is running.
+              {done.started === "push" ? "The workflow was added to" : "The settings were updated in"} <b>{done.repo}</b>
+              {done.started === "later" ? ". GitHub didn't start the sync right away: press Sync now in the Sync history, or it starts at the next change." : " and the first sync is running."}
               From now on every change pushed to <code>{done.branch}</code> updates HubSpot{done.portalId ? ` (portal ${done.portalId})` : ""}.
             </p>
             <div className="sync-actions">
