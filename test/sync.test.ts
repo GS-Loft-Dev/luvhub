@@ -119,7 +119,7 @@ describe("workflow", () => {
   });
 
   it("also checks every hour for the published site", () => {
-    expect(workflowYaml({ branch: "main", actionRef: "x@v1", hourly: true })).toContain('schedule:\n    - cron: "17 * * * *"');
+    expect(workflowYaml({ branch: "main", actionRef: "x@v1", cron: "17 * * * *" })).toContain('schedule:\n    - cron: "17 * * * *"');
   });
 });
 

@@ -10,12 +10,13 @@ export const SECRET_NAME = "LUVHUB_HUBSPOT_TOKEN";
 export const LOVABLE_SECRET_NAME = "LUVHUB_LOVABLE_API_KEY";
 
 /**
- * `hourly` also checks every hour: for the published site, which changes when
- * you press Publish in Lovable without a push to the repository.
+ * `cron` also runs on a schedule: for the published site, which changes when
+ * you press Publish in Lovable without a push to the repository. Where luvhub
+ * watches the site itself (Netlify), the schedule is only a fallback.
  */
-export function workflowYaml(opts: { branch: string; actionRef: string; configPath?: string; hourly?: boolean }): string {
+export function workflowYaml(opts: { branch: string; actionRef: string; configPath?: string; cron?: string }): string {
   const config = opts.configPath ?? "luvhub.json";
-  const schedule = opts.hourly ? `\n  schedule:\n    - cron: "17 * * * *"` : "";
+  const schedule = opts.cron ? `\n  schedule:\n    - cron: ${JSON.stringify(opts.cron)}` : "";
   return `# Keeps the HubSpot pages in sync with this Lovable project.
 # Written by luvhub (https://github.com/GS-Loft-Dev/luvhub). The HubSpot token
 # is the ${SECRET_NAME} repository secret, the Lovable API key ${LOVABLE_SECRET_NAME}. Run it by hand from the Actions tab,

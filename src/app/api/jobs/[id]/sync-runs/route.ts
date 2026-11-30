@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { HttpError, handle } from "@/lib/http";
 import { GitHubError, dispatchWorkflow, githubConnection, listWorkflowRuns } from "@/lib/integrations/github";
+import { getWatch } from "@/lib/publish-watch";
 import { requireJob } from "@/lib/require-job";
 import { getSession } from "@/lib/session";
 import { WORKFLOW_PATH } from "@/lib/sync/workflow";
@@ -25,7 +26,10 @@ const fromGitHub = (e: unknown): never => {
 export const GET = handle(async (_req: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { automation, conn } = await context(ctx);
   const runs = await listWorkflowRuns(conn, automation.repo, WORKFLOW_FILE).catch(fromGitHub);
-  return NextResponse.json({ repo: automation.repo, actionsUrl: automation.actionsUrl, runs });
+  // "On publish": when luvhub last looked at the published site (never the token).
+  const w = automation.source === "url" ? await getWatch(automation.repo).catch(() => null) : null;
+  const watch = w ? { url: w.url, checkedAt: w.checkedAt ?? null, triggeredAt: w.triggeredAt ?? null, error: w.failures >= 5 ? w.lastError ?? "stopped" : null } : null;
+  return NextResponse.json({ repo: automation.repo, actionsUrl: automation.actionsUrl, runs, watch });
 });
 
 /** Starts a sync now; `force` republishes even when nothing changed. */

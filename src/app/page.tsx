@@ -826,6 +826,7 @@ function runState(r: SyncRun): { icon: string; label: string; cls: string } {
 /** Latest runs of the luvhub workflow in the project's repository, refreshed while one is running. */
 function SyncHistory({ job, onSetUp }: { job: JobSummary | null; onSetUp: () => void }) {
   const [runs, setRuns] = useState<SyncRun[] | null>(null);
+  const [watch, setWatch] = useState<{ url: string; checkedAt: string | null; triggeredAt: string | null; error: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const id = job?.automation ? job.id : null;
@@ -833,7 +834,9 @@ function SyncHistory({ job, onSetUp }: { job: JobSummary | null; onSetUp: () => 
   const load = useCallback(async () => {
     if (!id) return;
     try {
-      setRuns((await api<{ runs: SyncRun[] }>(`/api/jobs/${id}/sync-runs`)).runs);
+      const r = await api<{ runs: SyncRun[]; watch: typeof watch }>(`/api/jobs/${id}/sync-runs`);
+      setRuns(r.runs);
+      setWatch(r.watch);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -887,6 +890,19 @@ function SyncHistory({ job, onSetUp }: { job: JobSummary | null; onSetUp: () => 
           <a href={job.automation.actionsUrl} target="_blank" rel="noreferrer">All runs on GitHub</a>
         </span>
       </div>
+      {watch && (
+        <div className={`txt ${watch.error ? "bad-txt" : "muted"}`}>
+          {watch.error ? (
+            <>luvhub stopped watching {watch.url}: {watch.error}. Press Update sync in node 5 to start again.</>
+          ) : (
+            <>
+              Watching {watch.url} for Publish in Lovable, every 2 minutes
+              {watch.checkedAt ? ` · last check ${when(watch.checkedAt)}` : ""}
+              {watch.triggeredAt ? ` · last publish seen ${when(watch.triggeredAt)}` : ""}.
+            </>
+          )}
+        </div>
+      )}
       {error ? (
         <div className="txt bad-txt">{error}</div>
       ) : !runs ? (
@@ -1191,7 +1207,7 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
                       It needs a Lovable API key (in Lovable: <i>Workspace settings → API keys &amp; OAuth → Workspace access tokens → New API key</i>, Business plan), stored encrypted as a GitHub secret.
                     </>
                   ) : (
-                    <>After you press <b className="inline">Publish</b> in Lovable: luvhub reads the live site, checked every hour and at every edit.</>
+                    <>After you press <b className="inline">Publish</b> in Lovable: luvhub checks the published site every 2 minutes and starts the sync when it changed. No Lovable API key needed.</>
                   )}
                 </small>
               </div>

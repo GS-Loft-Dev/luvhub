@@ -16,3 +16,9 @@
 [functions."convert-background"]
   node_bundler = "esbuild"
   external_node_modules = ["playwright-core", "@sparticuz/chromium-min", "@netlify/blobs"]
+
+# Every 2 minutes: starts the sync when a Lovable site that syncs "on publish"
+# was published again (Lovable sends no webhook). See src/lib/publish-watch.ts.
+[functions."watch-publish"]
+  node_bundler = "esbuild"
+  external_node_modules = ["@netlify/blobs"]

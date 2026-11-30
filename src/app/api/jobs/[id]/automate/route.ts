@@ -15,6 +15,8 @@ import {
 import { connectionFromToken, HubSpotHttpError } from "@/lib/integrations/hubspot";
 import { createEmbedUrl } from "@/lib/integrations/lovable";
 import { saveJob } from "@/lib/jobs";
+import { unwatchPublish, watchPublish } from "@/lib/publish-watch";
+import { storageKind } from "@/lib/storage";
 import { requireJob } from "@/lib/require-job";
 import { getSession } from "@/lib/session";
 import { CONFIG_FILE, configFromModel, parseConfig, serializeConfig, type LuvhubConfig } from "@/lib/sync/config";
@@ -113,6 +115,13 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
     }
   }
 
+  // "On publish": luvhub watches the published site and starts the workflow
+  // when it changes (Netlify's scheduled function); GitHub's own schedule then
+  // only runs every 6 hours as a fallback.
+  const watched = source.type === "url" && storageKind() === "netlify";
+  if (watched && source.type === "url") await watchPublish({ repo, branch, url: source.url, workflow: "luvhub.yml", token: conn.token });
+  else await unwatchPublish(repo);
+
   if (token) await setSecret(conn, repo, SECRET_NAME, token);
   if (lovableKey && source.type === "lovable") await setSecret(conn, repo, LOVABLE_SECRET_NAME, lovableKey);
   const wroteConfig = await writeFile(conn, repo, CONFIG_FILE, serializeConfig(next), "luvhub: sync settings for HubSpot", branch);
@@ -120,7 +129,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
     conn,
     repo,
     WORKFLOW_PATH,
-    workflowYaml({ branch, actionRef: config.github.actionRef(), configPath: CONFIG_FILE, hourly: source.type === "url" }),
+    workflowYaml({ branch, actionRef: config.github.actionRef(), configPath: CONFIG_FILE, cron: source.type === "url" ? (watched ? "17 */6 * * *" : "17 * * * *") : undefined }),
     "luvhub: keep HubSpot in sync with this project",
     branch,
   );

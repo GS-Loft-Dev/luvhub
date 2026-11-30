@@ -75,13 +75,15 @@ The dashboard does it in one panel:
 2. **Pick the repository.**
 3. **Lovable's render.** The Action always reads the page as Lovable renders it, the same render the dashboard converted, never a build of its own:
    - converted from a Lovable project: paste a **Lovable API key** (*Workspace settings → API keys & OAuth → Workspace access tokens → New API key*; Business or Enterprise plan), stored as the `LUVHUB_LOVABLE_API_KEY` secret. Each run asks Lovable for the preview of the latest edit;
-   - converted from a published URL: choose **Every edit** (paste the Lovable API key and pick the project it can see, so the sync follows its latest edit) or **On publish** (the Action reads the live site, on every push and every hour, so HubSpot follows each Publish in Lovable).
+   - converted from a published URL: choose **Every edit** (paste the Lovable API key and pick the project it can see, so the sync follows its latest edit) or **On publish** (no Lovable API key: luvhub checks the published site every 2 minutes and starts the workflow when its version changes; see below).
 4. **Paste a HubSpot private app token** (scopes `content` and `files`). It goes straight into the encrypted `LUVHUB_HUBSPOT_TOKEN` repository secret; luvhub doesn't keep it.
 
 luvhub then commits two files to the repository:
 
 - `luvhub.json`: routes, theme name, excluded modules, edited titles and the HubSpot page ids. The Action updates the ids and the last sync after each run.
 - `.github/workflows/luvhub.yml`: runs on every push to the default branch and by hand from the Actions tab (with *force* to republish).
+
+**On publish without the Lovable API.** Lovable sends no webhook when you press Publish and doesn't push to GitHub, so on Netlify a scheduled function (`netlify/functions/watch-publish.mts`) reads the published site every 2 minutes. When its version changes (the commit Lovable stamps on the page, or its build file names) it starts the workflow in the repository. To start it, it keeps the GitHub token of whoever set up the sync, encrypted with a key derived from `SESSION_SECRET`, and uses it only for that; Update sync with another mode removes it. GitHub's own schedule then only runs every 6 hours as a fallback. On other hosts the workflow checks every hour instead.
 
 Each run opens Lovable's render with Chrome, converts it with the saved choices, and publishes only when something changed. The run summary links the HubSpot pages.
 

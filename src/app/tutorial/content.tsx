@@ -283,7 +283,7 @@ const it: Section[] = [
           <li>
             Se hai convertito un progetto Lovable, incolla una <b>Lovable API key</b> (in Lovable: <i>Workspace settings → API keys &amp; OAuth → Workspace access tokens → New API key</i>, piano Business o Enterprise): serve a
             chiedere a Lovable la preview dell&apos;ultima modifica. Se hai incollato l&apos;indirizzo del sito pubblicato, HubSpot si aggiorna dopo
-            ogni <b>Publish</b> in Lovable (controllo ogni ora).
+            ogni <b>Publish</b> in Lovable: luvhub controlla il sito pubblicato ogni 2 minuti, senza API key.
           </li>
           <li>Incolla il token della private app <b>luvhub</b> e premi <b>Turn on sync</b>.</li>
         </ol>
@@ -571,7 +571,7 @@ const en: Section[] = [
           <li>
             If you converted a Lovable project, paste a <b>Lovable API key</b> (in Lovable: <i>Workspace settings → API keys &amp; OAuth → Workspace access tokens → New API key</i>, Business or Enterprise plan): luvhub uses it to
             ask Lovable for the preview of your latest edit. If you pasted the published site&apos;s address, HubSpot updates after each
-            <b>Publish</b> in Lovable (checked every hour).
+            <b>Publish</b> in Lovable (luvhub checks the published site every 2 minutes, no API key needed).
           </li>
           <li>Paste the token of the <b>luvhub</b> private app and click <b>Turn on sync</b>.</li>
         </ol>
