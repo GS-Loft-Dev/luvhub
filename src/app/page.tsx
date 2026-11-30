@@ -1083,7 +1083,7 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
     setBusy(true);
     setErr(null);
     try {
-      const r = await api<AutomateResult>(`/api/jobs/${job.id}/automate`, {
+      let r = await api<AutomateResult | { pending: true }>(`/api/jobs/${job.id}/automate`, {
         method: "POST",
         body: JSON.stringify({
           repo,
@@ -1094,6 +1094,20 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
           lovableKey: followEdits ? lovableKey.trim() || undefined : undefined,
         }),
       });
+      // On Netlify the setup runs in the background: wait for its result.
+      for (let misses = 0; "pending" in r; ) {
+        await new Promise((res) => setTimeout(res, 2000));
+        let st: { state: "running" | "ready" | "failed"; result?: AutomateResult; error?: string };
+        try {
+          st = await api(`/api/jobs/${job.id}/automate`);
+          misses = 0;
+        } catch (e) {
+          if (++misses >= 6) throw e;
+          continue;
+        }
+        if (st.state === "failed") throw new Error(st.error ?? "The setup failed.");
+        if (st.state === "ready" && st.result) r = st.result;
+      }
       setDone(r);
       setToken("");
       setLovableKey("");

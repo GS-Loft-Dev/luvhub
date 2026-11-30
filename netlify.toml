@@ -22,3 +22,9 @@
 [functions."watch-publish"]
   node_bundler = "esbuild"
   external_node_modules = ["@netlify/blobs"]
+
+# Setting up the sync writes to GitHub, which can take longer than a request's
+# 30 seconds: it runs in a background function too.
+[functions."setup-background"]
+  node_bundler = "esbuild"
+  external_node_modules = ["@netlify/blobs", "libsodium-wrappers"]
