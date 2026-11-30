@@ -1188,7 +1188,7 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
                   {followEdits ? (
                     <>
                       <b className="inline">After every edit in Lovable</b>, published or not: luvhub asks Lovable for the preview of the latest edit.
-                      It needs a Lovable API key (in Lovable: <i>Workspace settings → API keys</i>), stored encrypted as a GitHub secret.
+                      It needs a Lovable API key (in Lovable: <i>Workspace settings → API keys &amp; OAuth → Workspace access tokens → New API key</i>, Business plan), stored encrypted as a GitHub secret.
                     </>
                   ) : (
                     <>After you press <b className="inline">Publish</b> in Lovable: luvhub reads the live site, checked every hour and at every edit.</>
