@@ -75,7 +75,7 @@ The dashboard does it in one panel:
 2. **Pick the repository.**
 3. **Lovable's render.** The Action always reads the page as Lovable renders it, the same render the dashboard converted, never a build of its own:
    - converted from a Lovable project: paste a **Lovable API key** (*Workspace settings → API keys*), stored as the `LUVHUB_LOVABLE_API_KEY` secret. Each run asks Lovable for the preview of the latest edit;
-   - converted from a published URL: the Action reads the live site, on every push and every hour, so HubSpot follows each Publish in Lovable.
+   - converted from a published URL: choose **Every edit** (paste the Lovable API key and pick the project it can see, so the sync follows its latest edit) or **On publish** (the Action reads the live site, on every push and every hour, so HubSpot follows each Publish in Lovable).
 4. **Paste a HubSpot private app token** (scopes `content` and `files`). It goes straight into the encrypted `LUVHUB_HUBSPOT_TOKEN` repository secret; luvhub doesn't keep it.
 
 luvhub then commits two files to the repository:

@@ -34,9 +34,9 @@ interface ModuleSummary { id: string; name: string; label: string; kind: "header
 interface PageSummary { route: string; label: string; description: string; templateName: string; hubspotPageId: string | null }
 interface JobSummary {
   id: string;
-  source: { kind: string; label: string; url?: string };
+  source: { kind: string; label: string; url?: string; projectId?: string };
   createdAt?: string;
-  automation?: { repo: string; branch: string; source: "lovable" | "build" | "url"; at: string; actionsUrl: string } | null;
+  automation?: { repo: string; branch: string; source: "lovable" | "build" | "url"; projectId?: string; at: string; actionsUrl: string } | null;
   theme: { name: string; label: string };
   pageType: "landing" | "site";
   warnings: string[];
@@ -987,6 +987,12 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
   const [lovableKey, setLovableKey] = useState("");
   const [secret, setSecret] = useState<boolean | null>(null);
   const [lovableSecret, setLovableSecret] = useState(false);
+  // Conversions from a published address can still follow every edit: pick the project with the key.
+  const [mode, setMode] = useState<"edit" | "publish">(fromProject || job.automation?.source !== "url" ? "edit" : "publish");
+  const [projectId, setProjectId] = useState(job.source.projectId ?? job.automation?.projectId ?? "");
+  const [keyProjects, setKeyProjects] = useState<{ id: string; name: string; isPublished: boolean }[] | null>(null);
+  const [keyErr, setKeyErr] = useState<string | null>(null);
+  const [keyBusy, setKeyBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<AutomateResult | null>(null);
@@ -1025,7 +1031,36 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
     if (!repo.startsWith(`${login}/`)) setRepo("");
   };
   const needsToken = secret === false;
-  const sourceReady = fromProject ? lovableSecret || Boolean(lovableKey.trim()) : /^https:\/\//.test(url);
+  const followEdits = fromProject || mode === "edit";
+  const sourceReady = followEdits ? Boolean(projectId) && (lovableSecret || Boolean(lovableKey.trim())) : /^https:\/\//.test(url);
+
+  // With a pasted key, list the projects it can see (the key isn't kept by luvhub).
+  useEffect(() => {
+    if (fromProject || mode !== "edit") return;
+    const key = lovableKey.trim();
+    setKeyErr(null);
+    if (key.length < 12) {
+      setKeyProjects(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      setKeyBusy(true);
+      api<{ projects: { id: string; name: string; isPublished: boolean }[] }>("/api/lovable/projects/by-key", { method: "POST", body: JSON.stringify({ key }) })
+        .then((r) => {
+          setKeyProjects(r.projects);
+          // Preselect the project whose name matches this conversion, when there's one.
+          const label = job.source.label.split(".")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
+          const match = r.projects.find((p) => p.name.toLowerCase().replace(/[^a-z0-9]/g, "") === label);
+          setProjectId((cur: string) => (cur && r.projects.some((p) => p.id === cur) ? cur : match?.id ?? ""));
+        })
+        .catch((e) => {
+          setKeyProjects(null);
+          setKeyErr((e as Error).message);
+        })
+        .finally(() => setKeyBusy(false));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [lovableKey, mode, fromProject, job.source.label]);
   const ready = Boolean(gh && owner && repo && sourceReady && (!needsToken || token.trim()) && secret !== null);
 
   const submit = async () => {
@@ -1036,9 +1071,11 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
         method: "POST",
         body: JSON.stringify({
           repo,
-          url: fromProject ? undefined : url,
+          mode: followEdits ? "edit" : "publish",
+          projectId: followEdits ? projectId : undefined,
+          url: followEdits ? undefined : url,
           hubspotToken: token.trim() || undefined,
-          lovableKey: fromProject ? lovableKey.trim() || undefined : undefined,
+          lovableKey: followEdits ? lovableKey.trim() || undefined : undefined,
         }),
       });
       setDone(r);
@@ -1145,17 +1182,29 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
 
             <div className={`inner sync-row ${repo ? "" : "dim"}`}>
               <span className="sn">3</span>
-              {fromProject ? (
-                <>
-                  <div>
-                    <b>Lovable API key</b>
-                    <small>
-                      luvhub asks Lovable for the preview of your latest edit, the same render you converted here, so HubSpot updates after every edit.
-                      Create it in Lovable: <i>Workspace settings → API keys</i>. It is stored encrypted as a GitHub secret.
-                    </small>
+              <div>
+                <b>Update HubSpot</b>
+                <small>
+                  {followEdits ? (
+                    <>
+                      <b className="inline">After every edit in Lovable</b>, published or not: luvhub asks Lovable for the preview of the latest edit.
+                      It needs a Lovable API key (in Lovable: <i>Workspace settings → API keys</i>), stored encrypted as a GitHub secret.
+                    </>
+                  ) : (
+                    <>After you press <b className="inline">Publish</b> in Lovable: luvhub reads the live site, checked every hour and at every edit.</>
+                  )}
+                </small>
+              </div>
+              <div className="sync-field">
+                {!fromProject && (
+                  <div className="mini-tabs" role="tablist" aria-label="When to update HubSpot">
+                    <button role="tab" aria-selected={mode === "edit"} className={mode === "edit" ? "on" : ""} onClick={() => setMode("edit")}>Every edit</button>
+                    <button role="tab" aria-selected={mode === "publish"} className={mode === "publish" ? "on" : ""} onClick={() => setMode("publish")}>On publish</button>
                   </div>
-                  <div className="sync-field">
-                    {lovableSecret ? <span className="sync-who"><span className="dot-ok" /> Already saved in this repository</span> : null}
+                )}
+                {followEdits ? (
+                  <>
+                    {lovableSecret ? <span className="sync-who"><span className="dot-ok" /> Lovable key already saved in this repository</span> : null}
                     <input
                       className="nf mono"
                       type="password"
@@ -1166,19 +1215,31 @@ function SyncPanel({ job, setup, onClose, onDone, onGithubChange }: {
                       disabled={!repo}
                       aria-label="Lovable API key"
                     />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <b>Published Lovable site</b>
-                    <small>luvhub reads the live site, the same render you converted here: HubSpot updates after you press Publish in Lovable (checked every hour and at every edit).</small>
-                  </div>
-                  <div className="sync-field">
-                    <input className="nf" type="url" placeholder="https://your-project.lovable.app" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Published site address" />
-                  </div>
-                </>
-              )}
+                    {!fromProject && (
+                      <label className="nf">
+                        <I.cube />
+                        <span className="val">
+                          {keyBusy
+                            ? "Loading projects…"
+                            : keyProjects
+                              ? keyProjects.find((p) => p.id === projectId)?.name ?? (keyProjects.length ? "Choose the Lovable project" : "No projects for this key")
+                              : projectId
+                                ? `Project ${projectId}`
+                                : "Paste the key to choose the project"}
+                        </span>
+                        <Caret />
+                        <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={!keyProjects?.length} aria-label="Lovable project">
+                          <option value="">Choose the Lovable project</option>
+                          {keyProjects?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isPublished ? "" : " (not published)"}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    {keyErr && <small className="warn">{keyErr}</small>}
+                  </>
+                ) : (
+                  <input className="nf" type="url" placeholder="https://your-project.lovable.app" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Published site address" />
+                )}
+              </div>
             </div>
 
             <div className={`inner sync-row ${repo ? "" : "dim"}`}>

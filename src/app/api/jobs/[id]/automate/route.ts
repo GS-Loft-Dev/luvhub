@@ -29,8 +29,15 @@ interface Body {
   url?: string;
   /** HubSpot private app token; optional when the repository already has the secret. */
   hubspotToken?: string;
-  /** Lovable API key, for conversions made from a Lovable project; optional when the repository has it. */
+  /** Lovable API key, for following the latest edit; optional when the repository has it. */
   lovableKey?: string;
+  /**
+   * For conversions made from a published address: "edit" follows the Lovable
+   * project `projectId` at every edit, "publish" reads the published site.
+   * Conversions made from a Lovable project always follow every edit.
+   */
+  mode?: "edit" | "publish";
+  projectId?: string;
 }
 
 /**
@@ -70,12 +77,16 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   // the project's latest preview (every edit) or the published site.
   let source: LuvhubConfig["source"];
   const lovableKey = body.lovableKey?.trim();
-  if (job.source.kind === "lovable" && job.source.projectId) {
+  const projectId =
+    job.source.kind === "lovable" && job.source.projectId ? job.source.projectId : body.mode === "edit" ? body.projectId?.trim() : undefined;
+  if (body.mode === "edit" && !projectId) throw new HttpError(400, "Choose the Lovable project to follow.");
+  if (projectId && !/^[\w-]{3,100}$/.test(projectId)) throw new HttpError(400, "That isn't a Lovable project id.");
+  if (projectId) {
     const parentOrigin = new URL(config.appUrl()).origin;
     if (!parentOrigin.startsWith("https://")) throw new HttpError(400, "Lovable previews only load on an HTTPS origin: set APP_URL to the public https:// address of this app.");
-    source = { type: "lovable", projectId: job.source.projectId, parentOrigin };
+    source = { type: "lovable", projectId, parentOrigin };
     if (lovableKey) {
-      await createEmbedUrl({ kind: "key", key: lovableKey }, job.source.projectId, parentOrigin).catch((e: unknown) => {
+      await createEmbedUrl({ kind: "key", key: lovableKey }, projectId, parentOrigin).catch((e: unknown) => {
         throw new HttpError(400, `Lovable didn't accept that API key for this project: ${(e as Error).message}`);
       });
     } else if (!(await secretExists(conn, repo, LOVABLE_SECRET_NAME))) {
@@ -122,7 +133,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   }
 
   const actionsUrl = `${info.htmlUrl}/actions/workflows/luvhub.yml`;
-  job.automation = { repo, branch, source: source.type, at: new Date().toISOString(), actionsUrl };
+  job.automation = { repo, branch, source: source.type, ...(projectId ? { projectId } : {}), at: new Date().toISOString(), actionsUrl };
   await saveJob(job);
 
   return NextResponse.json({
